@@ -48,6 +48,8 @@ interface SubscriptionStatus {
 }
 
 function App() {
+  const [userToken, setUserToken] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [url, setUrl] = useState('');
   const [videoInfo, setVideoInfo] = useState<DownloadInfo | null>(null);
   const [isLoadingInfo, setIsLoadingInfo] = useState(false);
@@ -61,7 +63,7 @@ function App() {
 
   useEffect(() => {
     // Listen for download progress events
-    const unlisten = listen<DownloadProgress>('download-progress', (event) => {
+    const unlistenProgress = listen<DownloadProgress>('download-progress', (event) => {
       setDownloads(prev => {
         const newMap = new Map(prev);
         newMap.set(event.payload.id, event.payload);
@@ -73,12 +75,34 @@ function App() {
       }
     });
 
+    // Listen for deep link protocol launches
+    const unlistenDeepLink = listen<string>('deep-link', async (event) => {
+      console.log('Deep link received:', event.payload);
+      handleProtocolLaunch(event.payload);
+    });
+
+    // Listen for protocol launch parameters
+    const unlistenProtocol = listen<Record<string, string>>('protocol-launch', async (event) => {
+      console.log('Protocol launch params:', event.payload);
+      if (event.payload.user) {
+        setUserToken(event.payload.user);
+        setIsAuthenticated(true);
+        // Verify the token with the landing page API
+        await verifyUserToken(event.payload.user);
+      }
+      if (event.payload.url) {
+        setUrl(decodeURIComponent(event.payload.url));
+      }
+    });
+
     // Load USB drives and subscription status on mount
     loadUSBDrives();
     checkSubscription();
 
     return () => {
-      unlisten.then(fn => fn());
+      unlistenProgress.then(fn => fn());
+      unlistenDeepLink.then(fn => fn());
+      unlistenProtocol.then(fn => fn());
     };
   }, []);
 
@@ -93,9 +117,9 @@ function App() {
 
   const checkSubscription = async () => {
     try {
-      // In a real app, you'd get the token from authentication
-      const mockToken = 'mock-token';
-      const status = await invoke<SubscriptionStatus>('verify_subscription', { token: mockToken });
+      // Use user token if available, otherwise use mock
+      const token = userToken || 'mock-token';
+      const status = await invoke<SubscriptionStatus>('verify_subscription', { token });
       setSubscription(status);
     } catch (error) {
       console.error('Failed to verify subscription:', error);
@@ -106,6 +130,39 @@ function App() {
         downloads_used: 0,
         downloads_limit: 1
       });
+    }
+  };
+
+  const handleProtocolLaunch = (url: string) => {
+    // Parse the protocol URL: ytmusicdownloader://launch?user=TOKEN&url=VIDEO_URL
+    if (url.startsWith('ytmusicdownloader://')) {
+      const queryString = url.split('?')[1];
+      if (queryString) {
+        const params = new URLSearchParams(queryString);
+        const user = params.get('user');
+        const videoUrl = params.get('url');
+
+        if (user) {
+          setUserToken(user);
+          setIsAuthenticated(true);
+          verifyUserToken(user);
+        }
+
+        if (videoUrl) {
+          setUrl(decodeURIComponent(videoUrl));
+        }
+      }
+    }
+  };
+
+  const verifyUserToken = async (token: string) => {
+    try {
+      const status = await invoke<SubscriptionStatus>('verify_subscription', { token });
+      setSubscription(status);
+      setIsAuthenticated(true);
+    } catch (error) {
+      console.error('Failed to verify user token:', error);
+      setIsAuthenticated(false);
     }
   };
 

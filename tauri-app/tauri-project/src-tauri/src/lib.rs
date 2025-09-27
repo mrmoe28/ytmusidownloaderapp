@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Window};
+use tauri::{Emitter, Window, Manager};
 use tokio::process::Command as TokioCommand;
 use uuid::Uuid;
 
@@ -304,6 +304,29 @@ async fn select_folder() -> Result<String, String> {
     Ok(String::from("/Users/Downloads"))
 }
 
+#[tauri::command]
+async fn handle_protocol_launch(url: String, window: Window) -> Result<(), String> {
+    // Parse the protocol URL: ytmusicdownloader://launch?user=TOKEN&url=VIDEO_URL
+    if let Some(query) = url.split('?').nth(1) {
+        let params: std::collections::HashMap<String, String> = query
+            .split('&')
+            .filter_map(|param| {
+                let parts: Vec<&str> = param.split('=').collect();
+                if parts.len() == 2 {
+                    Some((parts[0].to_string(), parts[1].to_string()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        // Emit the launch parameters to the frontend
+        window.emit("protocol-launch", &params).ok();
+    }
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -311,6 +334,31 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .setup(|app| {
+            // Register the custom protocol handler
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            {
+                tauri_plugin_deep_link::register(
+                    "ytmusicdownloader",
+                    move |request| {
+                        if let Some(window) = app.get_window("main") {
+                            let _ = window.emit("deep-link", &request);
+                            let _ = window.set_focus();
+                        }
+                    },
+                )?;
+
+                // Handle existing deep link if app was launched via protocol
+                if let Some(url) = tauri_plugin_deep_link::get_current() {
+                    if let Some(window) = app.get_window("main") {
+                        let _ = window.emit("deep-link", &url);
+                    }
+                }
+            }
+
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             greet,
             get_video_info,
@@ -318,7 +366,8 @@ pub fn run() {
             get_usb_drives,
             verify_subscription,
             copy_to_usb,
-            select_folder
+            select_folder,
+            handle_protocol_launch
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

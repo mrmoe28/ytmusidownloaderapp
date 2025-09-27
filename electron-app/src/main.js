@@ -9,6 +9,40 @@ const { v4: uuidv4 } = require('uuid');
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
 let mainWindow;
+let protocolData = null;
+
+// Protocol handling
+const PROTOCOL_PREFIX = 'ytmusicdownloader';
+
+// Register as default protocol client
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL_PREFIX, process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient(PROTOCOL_PREFIX);
+}
+
+// Handle the protocol on Windows
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (event, commandLine, workingDirectory) => {
+    // Someone tried to run a second instance, focus our window instead
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+
+      // Handle protocol URL from second instance
+      const url = commandLine.find(arg => arg.startsWith(`${PROTOCOL_PREFIX}://`));
+      if (url) {
+        handleProtocolUrl(url);
+      }
+    }
+  });
+}
 
 function createWindow() {
   // Create the browser window
@@ -38,6 +72,12 @@ function createWindow() {
   // Show window when ready to prevent visual flash
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
+
+    // Send protocol data if we have any
+    if (protocolData) {
+      mainWindow.webContents.send('protocol-launch', protocolData);
+      protocolData = null;
+    }
   });
 
   // Open DevTools in development
@@ -46,8 +86,44 @@ function createWindow() {
   }
 }
 
+// Handle protocol URL
+function handleProtocolUrl(url) {
+  console.log('Protocol URL received:', url);
+
+  // Parse the URL: ytmusicdownloader://launch?user=TOKEN&url=VIDEO_URL
+  const urlObj = new URL(url);
+  const params = {};
+
+  for (const [key, value] of urlObj.searchParams) {
+    params[key] = value;
+  }
+
+  if (mainWindow && mainWindow.webContents) {
+    mainWindow.webContents.send('protocol-launch', params);
+  } else {
+    // Store for when window is ready
+    protocolData = params;
+  }
+}
+
+// Handle protocol on macOS/Linux
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleProtocolUrl(url);
+});
+
 // App event handlers
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  createWindow();
+
+  // Handle protocol URL if app was launched with one
+  if (process.platform === 'win32') {
+    const url = process.argv.find(arg => arg.startsWith(`${PROTOCOL_PREFIX}://`));
+    if (url) {
+      handleProtocolUrl(url);
+    }
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
@@ -314,14 +390,64 @@ ipcMain.handle('copy-to-usb', async (event, { sourcePath, usbPath }) => {
   });
 });
 
-// Subscription verification (placeholder - integrate with your existing API)
+// Subscription verification (integrate with landing page API)
 ipcMain.handle('verify-subscription', async (event, token) => {
-  // This would integrate with your existing Vercel API
-  // For now, return a mock response
-  return {
-    active: true,
-    tier: 'pro',
-    downloads_used: 0,
-    downloads_limit: null
-  };
+  try {
+    const https = require('https');
+
+    return new Promise((resolve, reject) => {
+      const options = {
+        hostname: 'your-landing-page.vercel.app', // Replace with actual domain
+        path: '/api/subscription/verify',
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      };
+
+      const req = https.request(options, (res) => {
+        let data = '';
+
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+
+        res.on('end', () => {
+          if (res.statusCode === 200) {
+            resolve(JSON.parse(data));
+          } else {
+            // Return free tier as fallback
+            resolve({
+              active: false,
+              tier: 'free',
+              downloads_used: 0,
+              downloads_limit: 1
+            });
+          }
+        });
+      });
+
+      req.on('error', (error) => {
+        console.error('Subscription verification error:', error);
+        // Return free tier as fallback
+        resolve({
+          active: false,
+          tier: 'free',
+          downloads_used: 0,
+          downloads_limit: 1
+        });
+      });
+
+      req.end();
+    });
+  } catch (error) {
+    console.error('Failed to verify subscription:', error);
+    return {
+      active: false,
+      tier: 'free',
+      downloads_used: 0,
+      downloads_limit: 1
+    };
+  }
 });

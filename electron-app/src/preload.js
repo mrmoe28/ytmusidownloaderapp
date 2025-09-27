@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Subscription
   verifySubscription: (token) => ipcRenderer.invoke('verify-subscription', token),
 
+  // Protocol handling
+  onProtocolLaunch: (callback) => {
+    ipcRenderer.on('protocol-launch', callback);
+    return () => ipcRenderer.removeListener('protocol-launch', callback);
+  },
+
   // Platform info
   platform: process.platform,
 
