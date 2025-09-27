@@ -1,0 +1,51 @@
+{
+  "name": "youtube-music-downloader-pro-apps",
+  "version": "1.0.0",
+  "description": "Desktop applications for YouTube Music Downloader Pro",
+  "private": true,
+  "scripts": {
+    "dev:tauri": "cd tauri-app/tauri-project && npm run dev",
+    "dev:electron": "cd electron-app && npm run dev",
+    "build:tauri": "cd tauri-app/tauri-project && npm run tauri build",
+    "build:electron": "cd electron-app && npm run build",
+    "dist:tauri": "cd tauri-app/tauri-project && npm run tauri build",
+    "dist:electron": "cd electron-app && npm run dist",
+    "install:all": "npm run install:tauri && npm run install:electron",
+    "install:tauri": "cd tauri-app/tauri-project && npm install",
+    "install:electron": "cd electron-app && npm install",
+    "clean": "rm -rf tauri-app/tauri-project/dist tauri-app/tauri-project/src-tauri/target electron-app/dist electron-app/build builds/*",
+    "lint": "echo 'Run lint in individual app directories'",
+    "typecheck": "echo 'Run typecheck in individual app directories'"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/YouTube-Music-Downloader-Pro-App.git"
+  },
+  "keywords": [
+    "youtube",
+    "music",
+    "downloader",
+    "tauri",
+    "electron",
+    "desktop",
+    "app",
+    "rust",
+    "react",
+    "typescript"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/yourusername/YouTube-Music-Downloader-Pro-App/issues"
+  },
+  "homepage": "https://github.com/yourusername/YouTube-Music-Downloader-Pro-App#readme",
+  "workspaces": [
+    "tauri-app/tauri-project",
+    "electron-app",
+    "electron-app/renderer"
+  ],
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=8.0.0"
+  }
+}
